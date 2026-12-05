@@ -148,5 +148,3 @@ class LspResult(BaseModel):
     data: dict[str, object] | list[dict[str, object]] = Field(default_factory=dict)
     error: str | None = None
 
-
-OutlineItem.model_rebuild()

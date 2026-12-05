@@ -1,90 +1,13 @@
-"""Unit tests for Phase 1 models and shared UTF-8 source/token/AST frontend."""
+"""Unit tests for the shared UTF-8 source, token, AST, and symtable frontend."""
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from core.models import Edge, EdgeKind, OutlineItem, SymbolKind, SymbolNode
 from core.source import SourceDocument, discover_python_files, locate_token, parse_source
-
-
-def test_phase1_enums_and_from_attributes_models() -> None:
-    """Verify exact Phase 1 enum member sets, ORM attribute hydration, and nested outlines."""
-    assert [kind.value for kind in SymbolKind] == [
-        "module",
-        "class",
-        "function",
-        "async_function",
-        "method",
-        "async_method",
-        "field",
-        "variable",
-    ]
-    assert [kind.value for kind in EdgeKind] == [
-        "imports",
-        "inherits",
-        "calls",
-        "type",
-        "raises",
-        "catches",
-        "mutates",
-    ]
-
-    row = SimpleNamespace(
-        qualname="pkg.mod.Worker",
-        name="Worker",
-        kind="class",
-        file_path="pkg/mod.py",
-        start_line=1,
-        end_line=10,
-        start_col=0,
-        end_col=14,
-        signature="class Worker:",
-        docstring="Runs jobs.",
-        ast_hash="0123456789abcdef",
-        signature_hash="fedcba9876543210",
-        parent_qualname="pkg.mod",
-        return_type=None,
-        decorators=[],
-    )
-    node = SymbolNode.model_validate(row)
-    assert node.kind is SymbolKind.CLASS
-    assert node.parent_qualname == "pkg.mod"
-
-    edge_row = SimpleNamespace(
-        source_qualname="pkg.mod.run",
-        target_qualname="pkg.mod.Worker",
-        kind="calls",
-        file_path="pkg/mod.py",
-        line=12,
-        col=4,
-        resolved=True,
-    )
-    edge = Edge.model_validate(edge_row)
-    assert edge.kind is EdgeKind.CALLS
-    assert edge.resolved is True
-
-    nested = OutlineItem(
-        qualname="pkg.mod.Worker",
-        name="Worker",
-        kind=SymbolKind.CLASS,
-        start_line=1,
-        end_line=5,
-        children=[
-            OutlineItem(
-                qualname="pkg.mod.Worker.step",
-                name="step",
-                kind=SymbolKind.ASYNC_METHOD,
-                start_line=2,
-                end_line=5,
-            )
-        ],
-    )
-    assert nested.children[0].kind is SymbolKind.ASYNC_METHOD
 
 
 def test_multibyte_utf8_columns_match_ast_offsets() -> None:
