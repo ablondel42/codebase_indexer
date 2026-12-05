@@ -1,5 +1,7 @@
 # Milestone 11 — UI WebSocket ACP Client, Cockpit Shell & Live Graph
 
+> **Mandatory**: Read `/Users/arnaud/.gemini/GEMINI.md` (`~/.gemini/GEMINI.md`) before writing code and self-audit the diff against it before marking this milestone done (no copy-paste logic, dead code/wrappers, work before early-return guards, hardcoded magic values, missing single-line docstrings, or `# noqa`/`# type: ignore`).
+
 ## Goal
 Connect `src/ui/` to the `WS /acp` bridge and render the resizable Cockpit layout, telemetry bar, and live `@xyflow/react` code & decision graph.
 
@@ -22,6 +24,7 @@ Connect `src/ui/` to the `WS /acp` bridge and render the resizable Cockpit layou
   - Render nodes/edges from `_cbi/graph/snapshot` with filter toggles for the 7 `EdgeKind`s.
   - Display decision badges (`locked`, `warning`, `critical`) and live `_cbi/graph/activity` node highlights.
   - Add click-to-inspect symbol/decision bottom drawer.
+- [ ] Self-audit diff against `~/.gemini/GEMINI.md` (shared helpers, zero dead code/wrappers, no magic values, single-line docstrings, zero suppressions).
 
 ## Guardrails
 - Reuse existing shadcn primitives in `src/ui/src/components/ui/` — do not install redundant UI component libraries.

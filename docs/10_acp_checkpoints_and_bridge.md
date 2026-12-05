@@ -1,5 +1,7 @@
 # Milestone 10 — Turn Checkpoints, Watchdog Sync & FastAPI WebSocket Bridge
 
+> **Mandatory**: Read `/Users/arnaud/.gemini/GEMINI.md` (`~/.gemini/GEMINI.md`) before writing code and self-audit the diff against it before marking this milestone done (no copy-paste logic, dead code/wrappers, work before early-return guards, hardcoded magic values, missing single-line docstrings, or `# noqa`/`# type: ignore`).
+
 ## Goal
 Add per-turn rollback checkpoints, bounded post-turn verification, `watchdog` live workspace syncing, and a standard ACP v1 WebSocket bridge for the UI.
 
@@ -20,6 +22,7 @@ Add per-turn rollback checkpoints, bounded post-turn verification, `watchdog` li
   - Serve built `src/ui/dist/` static assets when present.
 - [ ] Add `cbi cockpit` subcommand to `src/core/cli.py`.
 - [ ] Add `tests/test_acp_bridge.py` covering WebSocket ACP roundtrip, checkpoint rollback, <=1 bounded retry, and `watchdog` graph update notifications.
+- [ ] Self-audit diff against `~/.gemini/GEMINI.md` (shared helpers, zero dead code/wrappers, no magic values, single-line docstrings, zero suppressions).
 
 ## Guardrails
 - Keep WebSocket transport strictly ACP v1 JSON-RPC 2.0 + `_cbi/*` extensions — do not invent a parallel REST API for session state.

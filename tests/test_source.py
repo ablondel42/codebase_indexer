@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from core.source import SourceDocument, discover_python_files, locate_token, parse_source
+from core.source import (
+    SourceDocument,
+    discover_python_files,
+    ensure_parsed,
+    locate_token,
+    parse_source,
+)
 
 
 def test_multibyte_utf8_columns_match_ast_offsets() -> None:
@@ -56,6 +62,8 @@ def test_parse_source_includes_type_comments_and_symtable() -> None:
     assert fn_scope.get_name() == "compute"
     assert fn_scope.lookup("item").is_parameter()
     assert fn_scope.lookup("result").is_local()
+    assert ensure_parsed(parsed) is parsed
+    assert ensure_parsed(doc).document == doc
 
 
 def test_parse_source_raises_syntax_error_and_bounds_checks() -> None:
@@ -102,6 +110,8 @@ def test_locate_token_snaps_utf8_and_ignores_comments_or_strings() -> None:
     with pytest.raises(ValueError):
         locate_token(parsed, "   # only comment\n")
     with pytest.raises(ValueError):
+        locate_token(parsed, "  a\n b")
+    with pytest.raises(ValueError):
         locate_token(parsed, "x", line=0)
 
 
@@ -134,6 +144,10 @@ def test_discover_python_files_exclusions(tmp_path: Path) -> None:
 
     without_stubs = discover_python_files(tmp_path, include_stubs=False)
     assert without_stubs == sorted(p.resolve() for p in kept if p.suffix == ".py")
+
+    unfiltered_prefixes = discover_python_files(tmp_path, excluded_prefixes=())
+    assert (tmp_path / "src" / "ui" / "script.py").resolve() in unfiltered_prefixes
+    assert (tmp_path / "tests" / "fixtures" / "sample.py").resolve() in unfiltered_prefixes
 
     disk_doc = SourceDocument.from_path(kept[0])
     assert disk_doc.path == kept[0].resolve()

@@ -57,7 +57,7 @@ def test_extract_all_symbol_and_edge_kinds_with_utf8_coords(tmp_path: Path) -> N
         '        banner = "🚀 café"; res = cfg.café_load()\n'
         '        try:\n'
         '            if not res:\n'
-        '                raise ValueError("bad")\n'
+        '                raise ValueError(helper(cfg))\n'
         '        except (KeyError, CustomErr):\n'
         '            return helper(cfg)\n'
         '        return res\n'
@@ -89,7 +89,10 @@ def test_extract_all_symbol_and_edge_kinds_with_utf8_coords(tmp_path: Path) -> N
     assert inherits_targets == {"pkg.sub.BaseWorker"}
 
     raises_targets = {e.target_qualname for e in result.edges if e.kind is EdgeKind.RAISES}
+    calls_targets = {e.target_qualname for e in result.edges if e.kind is EdgeKind.CALLS}
     assert "ValueError" in raises_targets
+    assert "ValueError" not in calls_targets
+    assert "pkg.worker.helper" in calls_targets
 
     catches_targets = {e.target_qualname for e in result.edges if e.kind is EdgeKind.CATCHES}
     assert catches_targets == {"KeyError", "pkg.sub.CustomErr"}
@@ -169,6 +172,7 @@ def test_ast_and_signature_hashes_rename_invariance_and_sensitivity() -> None:
     src_diff_sig = src_a.replace("-> int:", "-> float:")
 
     def _fn_node_and_scope(text: str) -> tuple[ast.FunctionDef, symtable.SymbolTable]:
+        """Parse function node and its child symtable from snippet text."""
         parsed = parse_source(SourceDocument.from_text(text))
         fn = parsed.tree.body[1]
         assert isinstance(fn, ast.FunctionDef)
@@ -293,3 +297,128 @@ def test_external_contracts_stdlib_and_pydantic() -> None:
         resolve_module_source("nonexistent_module_xyz_123")
     with pytest.raises(LookupError):
         read_external_contract(pydantic_path, "NoSuchSymbolXyz")
+
+
+def test_ast_hash_closures_nonlocal_and_default_args() -> None:
+    """Verify `ast_hash` stays rename-invariant across forward closures and `nonlocal`."""
+    src_a = (
+        "def outer(seed: int) -> int:\n"
+        "    def reader(offset: int = seed) -> int:\n"
+        "        nonlocal total\n"
+        "        total += late_factor + offset\n"
+        "        return total\n"
+        "    total = 0\n"
+        "    late_factor = seed * 2\n"
+        "    return reader()\n"
+    )
+    src_b = (
+        "def compute(base: int) -> int:\n"
+        "    def step(delta: int = base) -> int:\n"
+        "        nonlocal acc\n"
+        "        acc += mult + delta\n"
+        "        return acc\n"
+        "    acc = 0\n"
+        "    mult = base * 2\n"
+        "    return step()\n"
+    )
+    src_diff_default = src_a.replace("offset: int = seed", "offset: int = 1")
+
+    parsed_a = parse_source(SourceDocument.from_text(src_a))
+    parsed_b = parse_source(SourceDocument.from_text(src_b))
+    parsed_diff = parse_source(SourceDocument.from_text(src_diff_default))
+
+    fn_a = parsed_a.tree.body[0]
+    fn_b = parsed_b.tree.body[0]
+    fn_diff = parsed_diff.tree.body[0]
+    hash_a = compute_ast_hash(fn_a, parsed_a.symtable.get_children()[0])
+    hash_b = compute_ast_hash(fn_b, parsed_b.symtable.get_children()[0])
+    hash_diff = compute_ast_hash(fn_diff, parsed_diff.symtable.get_children()[0])
+
+    assert hash_a == hash_b
+    assert hash_a != hash_diff
+
+
+def test_extractor_dedups_fields_and_source_root_rules(tmp_path: Path) -> None:
+    """Verify unique qualnames, `src` package guard, and unhashed `symbol_at_line`."""
+    code = (
+        "LIMIT = 1\n"
+        "LIMIT = 2\n"
+        "\n"
+        "class Item:\n"
+        "    name: str\n"
+        "\n"
+        "    def __init__(self, name: str) -> None:\n"
+        "        self.name = name\n"
+        "        self.name = name.strip()\n"
+    )
+    doc = SourceDocument.from_text(code, path="dup.py")
+    result = extract_file(doc)
+    qualnames = [sym.qualname for sym in result.symbols]
+    assert len(qualnames) == len(set(qualnames))
+    assert "dup.LIMIT" in qualnames
+    assert "dup.Item.name" in qualnames
+
+    at_line = symbol_at_line(doc, 4)
+    assert at_line is not None
+    assert at_line.ast_hash == ""
+    assert at_line.signature_hash == ""
+
+    pkg_src = tmp_path / "pkg_repo"
+    (pkg_src / "src").mkdir(parents=True)
+    (pkg_src / "src" / "__init__.py").write_text("", encoding="utf-8")
+    real_pkg_mod = pkg_src / "src" / "core.py"
+    real_pkg_mod.write_text("x = 1\n", encoding="utf-8")
+    assert module_qualname_for_path(real_pkg_mod, pkg_src) == "src.core"
+
+    lib_repo = tmp_path / "lib_repo"
+    lib_mod = lib_repo / "lib" / "util.py"
+    lib_mod.parent.mkdir(parents=True)
+    lib_mod.write_text("x = 1\n", encoding="utf-8")
+    assert module_qualname_for_path(lib_mod, lib_repo, source_roots=("lib",)) == "util"
+
+
+def test_slicer_edge_cases_and_aliased_reexports(tmp_path: Path) -> None:
+    """Verify blank docstrings, 2-space indents, same-line vars, and aliased re-exports."""
+    code = (
+        "def blank_doc() -> None:\n"
+        '  """   """\n'
+        "  pass\n"
+        "\n"
+        "class Compact:\n"
+        "  def act(self) -> int:\n"
+        "    return 1\n"
+        "\n"
+        "a = 1; b = 2\n"
+    )
+    doc = SourceDocument.from_text(code, path="edge.py")
+    outline = get_file_outline(doc, include_docstrings="first_line")
+    assert outline.items[0].docstring is None
+
+    compact_slice = slice_symbol(doc, "Compact", collapse_class_methods=True)
+    assert compact_slice.source == (
+        "5 | class Compact:\n6 |   def act(self) -> int:\n7 |     ...  # L7-7"
+    )
+
+    b_slice = slice_symbol(doc, "b")
+    assert b_slice.qualname == "edge.b"
+    assert b_slice.start_line == 9
+    assert b_slice.source == "9 | a = 1; b = 2"
+
+    pkg = tmp_path / "extpkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("from ._impl import _Hidden as PublicApi\n", encoding="utf-8")
+    (pkg / "_impl.py").write_text(
+        "class Shadow:\n"
+        "    def _Hidden(self) -> None:\n"
+        "        pass\n"
+        "\n"
+        "def _Hidden(flag: bool) -> int:\n"
+        '    """Real top-level helper."""\n'
+        "    return int(flag)\n",
+        encoding="utf-8",
+    )
+    contract = read_external_contract(pkg / "__init__.py", "PublicApi", module_name="extpkg")
+    assert contract.symbol == "PublicApi"
+    assert contract.kind is SymbolKind.FUNCTION
+    assert contract.signature == "def _Hidden(flag: bool) -> int:"
+    assert contract.docstring == "Real top-level helper."

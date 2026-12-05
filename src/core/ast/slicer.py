@@ -7,7 +7,14 @@ import importlib.util
 from pathlib import Path
 from typing import Literal
 
-from core.ast.extractor import ExtractionResult, extract_file
+from core.ast.extractor import (
+    ExtractionResult,
+    expr_target_coord,
+    extract_file,
+    is_self_attr,
+    iter_assign_targets,
+    node_start_line,
+)
 from core.ast.hashing import format_signature
 from core.models import (
     ExternalContract,
@@ -17,7 +24,13 @@ from core.models import (
     SymbolNode,
     SymbolSlice,
 )
-from core.source import ParsedSource, SourceDocument, parse_source
+from core.source import (
+    PYTHON_SUFFIXES,
+    ParsedSource,
+    SourceDocument,
+    ensure_parsed,
+    parse_source,
+)
 
 _DEF_NODES = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -36,8 +49,8 @@ def _format_docstring(
         return None
     if mode == "full":
         return doc
-    first = doc.strip().splitlines()[0].strip()
-    return first or None
+    lines = doc.strip().splitlines()
+    return lines[0].strip() if lines else None
 
 
 def get_file_outline(
@@ -48,7 +61,7 @@ def get_file_outline(
     workspace_root: Path | None = None,
 ) -> FileOutline:
     """Build a nested symbol outline for `source` without starting an LSP server."""
-    parsed = source if isinstance(source, ParsedSource) else parse_source(source)
+    parsed = ensure_parsed(source)
     extracted = extract_file(parsed, workspace_root=workspace_root)
     top_items: list[OutlineItem] = []
     by_qualname: dict[str, OutlineItem] = {}
@@ -107,22 +120,51 @@ def _resolve_target_symbol(symbols: list[SymbolNode], target: str) -> SymbolNode
     raise LookupError(f"Symbol {target!r} not found")
 
 
+def _matches_value_symbol(node: ast.Assign | ast.AnnAssign, sym: SymbolNode) -> bool:
+    """Return True when `node` binds `sym` at its exact extracted coordinate."""
+    raw_targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    for raw_target in raw_targets:
+        for target in iter_assign_targets(raw_target):
+            if (
+                isinstance(target, ast.Name)
+                and target.id == sym.name
+                and node.lineno == sym.start_line
+                and target.col_offset == sym.start_col
+            ):
+                return True
+            if (
+                is_self_attr(target)
+                and target.attr == sym.name
+                and expr_target_coord(target)[1:] == (sym.start_line, sym.start_col)
+            ):
+                return True
+    return False
+
+
 def _find_ast_node(tree: ast.Module, sym: SymbolNode) -> ast.AST:
     """Locate the AST node corresponding to an extracted `SymbolNode`."""
     if sym.kind is SymbolKind.MODULE:
         return tree
     for node in ast.walk(tree):
-        if isinstance(node, _DEF_NODES):
-            start = node.decorator_list[0].lineno if node.decorator_list else node.lineno
-            if start == sym.start_line and node.name == sym.name:
-                return node
-        elif (
-            sym.kind in (SymbolKind.FIELD, SymbolKind.VARIABLE)
-            and isinstance(node, (ast.Assign, ast.AnnAssign))
-            and node.lineno <= sym.start_line <= (node.end_lineno or node.lineno)
+        if (
+            isinstance(node, _DEF_NODES)
+            and node_start_line(node) == sym.start_line
+            and node.name == sym.name
+            and node.col_offset == sym.start_col
         ):
             return node
-    return tree
+        if (
+            sym.kind in (SymbolKind.FIELD, SymbolKind.VARIABLE)
+            and isinstance(node, (ast.Assign, ast.AnnAssign))
+            and _matches_value_symbol(node, sym)
+        ):
+            return node
+    raise LookupError(f"AST node for symbol {sym.qualname!r} not found")
+
+
+def _format_alias(alias: ast.alias) -> str:
+    """Format an `ast.alias` into canonical source syntax."""
+    return f"{alias.name} as {alias.asname}" if alias.asname else alias.name
 
 
 def _collect_context_imports(tree: ast.Module, node: ast.AST) -> list[str]:
@@ -137,7 +179,7 @@ def _collect_context_imports(tree: ast.Module, node: ast.AST) -> list[str]:
     for stmt in tree.body:
         if isinstance(stmt, ast.Import):
             matched = [
-                f"{alias.name} as {alias.asname}" if alias.asname else alias.name
+                _format_alias(alias)
                 for alias in stmt.names
                 if (alias.asname or alias.name.split(".", 1)[0]) in used_names
             ]
@@ -145,7 +187,7 @@ def _collect_context_imports(tree: ast.Module, node: ast.AST) -> list[str]:
                 imports.append(f"import {', '.join(matched)}")
         elif isinstance(stmt, ast.ImportFrom):
             matched = [
-                f"{alias.name} as {alias.asname}" if alias.asname else alias.name
+                _format_alias(alias)
                 for alias in stmt.names
                 if (alias.asname or alias.name) in used_names
             ]
@@ -179,9 +221,13 @@ def _render_numbered_slice(
             body_start = child.body[0].lineno
             body_end = child.end_lineno or child.lineno
             if body_start > child.lineno and body_end >= body_start:
-                header_line = doc.lines[child.lineno - 1]
-                indent = header_line[: len(header_line) - len(header_line.lstrip())]
-                folded[body_start] = (body_end, f"{indent}    ...  # L{body_start}-{body_end}")
+                body_line = doc.lines[body_start - 1]
+                indent = body_line[: len(body_line) - len(body_line.lstrip())]
+                if not indent:
+                    header_line = doc.lines[child.lineno - 1]
+                    header_indent = header_line[: len(header_line) - len(header_line.lstrip())]
+                    indent = f"{header_indent}    "
+                folded[body_start] = (body_end, f"{indent}...  # L{body_start}-{body_end}")
                 collapsed_methods.append(
                     f"{format_signature(child)}  # L{child.lineno}-{body_end}"
                 )
@@ -209,7 +255,7 @@ def slice_symbol(
     workspace_root: Path | None = None,
 ) -> SymbolSlice:
     """Return a 1-based line-numbered slice of `target` with local dependency context."""
-    parsed = source if isinstance(source, ParsedSource) else parse_source(source)
+    parsed = ensure_parsed(source)
     extracted = extract_file(parsed, workspace_root=workspace_root)
     sym = _resolve_target_symbol(extracted.symbols, target)
     ast_node = _find_ast_node(parsed.tree, sym)
@@ -227,9 +273,7 @@ def slice_symbol(
             {
                 f"self.{node.attr}"
                 for node in ast.walk(ast_node)
-                if isinstance(node, ast.Attribute)
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "self"
+                if is_self_attr(node)
             }
         )
 
@@ -249,11 +293,24 @@ def slice_symbol(
 
 def _stub_or_source_for_origin(origin: Path) -> Path | None:
     """Resolve an import spec origin to a readable `.py` or `.pyi` path if present."""
-    if origin.suffix in {".py", ".pyi"} and origin.exists():
+    if origin.suffix in PYTHON_SUFFIXES and origin.exists():
         return origin
     for candidate in (
         origin.with_suffix(".pyi"),
         origin.with_name(f"{origin.name.split('.', 1)[0]}.pyi"),
+    ):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _first_existing_python_file(base: Path) -> Path | None:
+    """Return the first existing `.pyi`, `.py`, or package `__init__` path for `base`."""
+    for candidate in (
+        base.with_suffix(".pyi"),
+        base.with_suffix(".py"),
+        base / "__init__.pyi",
+        base / "__init__.py",
     ):
         if candidate.exists():
             return candidate
@@ -291,15 +348,7 @@ def _resolve_relative_import_file(
     for _ in range(level - 1):
         anchor = anchor.parent
     target_base = anchor.joinpath(*module.split(".")) if module else anchor
-    for candidate in (
-        target_base.with_suffix(".pyi"),
-        target_base.with_suffix(".py"),
-        target_base / "__init__.pyi",
-        target_base / "__init__.py",
-    ):
-        if candidate.exists():
-            return candidate
-    return None
+    return _first_existing_python_file(target_base)
 
 
 def _build_contract(
@@ -329,10 +378,13 @@ def _build_contract(
 
 
 def _find_direct_symbol(extracted: ExtractionResult, symbol_name: str) -> SymbolNode | None:
-    """Find a direct non-module symbol matching `symbol_name` inside `extracted`."""
+    """Find a direct non-module symbol matching `symbol_name`, preferring top-level defs."""
     candidates = [sym for sym in extracted.symbols if sym.kind is not SymbolKind.MODULE]
     for sym in candidates:
-        if sym.name == symbol_name or sym.qualname.endswith(f".{symbol_name}"):
+        if sym.parent_qualname == extracted.module_qualname and sym.name == symbol_name:
+            return sym
+    for sym in candidates:
+        if sym.qualname.endswith(f".{symbol_name}") or sym.name == symbol_name:
             return sym
     return None
 
@@ -351,37 +403,49 @@ def read_external_contract(
     )
 
     parsed = parse_source(SourceDocument.from_path(target_path))
-    extracted = extract_file(parsed)
+    extracted = extract_file(parsed, compute_hashes=False)
     sym = _find_direct_symbol(extracted, symbol_name)
     if sym is not None:
         return _build_contract(extracted, sym, symbol_name, target_path, resolved_module)
 
     # Follow one bounded re-export hop (e.g., pydantic/__init__.py or pathlib/__init__.py).
-    candidate_files: list[Path] = []
-    star_files: list[Path] = []
+    named_targets: list[tuple[Path, str]] = []
+    star_targets: list[tuple[Path, str]] = []
     for node in ast.walk(parsed.tree):
         if not isinstance(node, ast.ImportFrom):
             continue
-        names = [alias.asname or alias.name for alias in node.names]
+        matched_orig = next(
+            (alias.name for alias in node.names if (alias.asname or alias.name) == symbol_name),
+            None,
+        )
+        has_star = any(alias.name == "*" for alias in node.names)
+        if matched_orig is None and not (has_star and node.level > 0):
+            continue
+
         reexport_path: Path | None = None
         if node.level > 0:
             reexport_path = _resolve_relative_import_file(target_path, node.level, node.module)
-        elif node.module and symbol_name in names:
+        elif node.module and matched_orig is not None:
             try:
                 reexport_path = resolve_module_source(node.module)
             except LookupError:
                 reexport_path = None
         if reexport_path is None or reexport_path == target_path:
             continue
-        if symbol_name in names:
-            candidate_files.append(reexport_path)
-        elif "*" in names and node.level > 0:
-            star_files.append(reexport_path)
 
-    for candidate in (*candidate_files, *star_files):
+        if matched_orig is not None:
+            named_targets.append((reexport_path, matched_orig))
+        else:
+            star_targets.append((reexport_path, symbol_name))
+
+    seen: set[tuple[Path, str]] = set()
+    for candidate, lookup_name in (*named_targets, *star_targets):
+        if (candidate, lookup_name) in seen:
+            continue
+        seen.add((candidate, lookup_name))
         sub_parsed = parse_source(SourceDocument.from_path(candidate))
-        sub_extracted = extract_file(sub_parsed)
-        sub_sym = _find_direct_symbol(sub_extracted, symbol_name)
+        sub_extracted = extract_file(sub_parsed, compute_hashes=False)
+        sub_sym = _find_direct_symbol(sub_extracted, lookup_name)
         if sub_sym is not None:
             return _build_contract(
                 sub_extracted, sub_sym, symbol_name, candidate, resolved_module

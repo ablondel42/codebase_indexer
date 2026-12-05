@@ -1,5 +1,7 @@
 # Milestone 04 — Two-Pass Indexer, Architecture Boundary Tests & CLI
 
+> **Mandatory**: Read `/Users/arnaud/.gemini/GEMINI.md` (`~/.gemini/GEMINI.md`) before writing code and self-audit the diff against it before marking this milestone done (no copy-paste logic, dead code/wrappers, work before early-return guards, hardcoded magic values, missing single-line docstrings, or `# noqa`/`# type: ignore`).
+
 ## Goal
 Compose Pass 1 (`core.ast`) and Pass 2 (`core.lsp`) cleanly in a thin orchestrator without protocol/adapter bloat, verify module isolation in tests, and wire a minimal `cbi` CLI.
 
@@ -19,6 +21,7 @@ Compose Pass 1 (`core.ast`) and Pass 2 (`core.lsp`) cleanly in a thin orchestrat
 - [ ] Add `tests/test_architecture_boundaries.py` inspecting Python AST imports across `src/core/`:
   - Assert zero `core.lsp` imports in `src/core/ast/`.
   - Assert zero `ast` or `core.ast` imports in `src/core/lsp/`.
+- [ ] Self-audit diff against `~/.gemini/GEMINI.md` (shared helpers, zero dead code/wrappers, no magic values, single-line docstrings, zero suppressions).
 
 ## Guardrails
 - **No `TypeResolver` protocol or adapter wrappers** — pass `TyLspClient | None` directly in `indexer.py`.

@@ -1,5 +1,7 @@
 # Milestone 09 — Official ACP v1 SDK Host, Interceptors & Terminal
 
+> **Mandatory**: Read `/Users/arnaud/.gemini/GEMINI.md` (`~/.gemini/GEMINI.md`) before writing code and self-audit the diff against it before marking this milestone done (no copy-paste logic, dead code/wrappers, work before early-return guards, hardcoded magic values, missing single-line docstrings, or `# noqa`/`# type: ignore`).
+
 ## Goal
 Drive Antigravity (`agy acp`) programmatically using the official `agent-client-protocol` Python SDK with automatic `cbi-mcp` injection, read/write guardrails, enriched permission cards, and managed `terminal/*`.
 
@@ -19,6 +21,7 @@ Drive Antigravity (`agy acp`) programmatically using the official `agent-client-
   - Telemetry counters tracking tokens saved, MCP vs raw read counts, and `ty` latency.
 - [ ] Implement `src/core/acp/terminal.py` backing `acp.Client` callbacks (`create_terminal`, `terminal_output`, `wait_for_terminal_exit`, `kill_terminal`, `release_terminal`) with `outputByteLimit` head truncation and cancellation cleanup.
 - [ ] Add `tests/test_acp_session.py` with a mock ACP agent subprocess (plus optional live `agy acp` handshake check when present).
+- [ ] Self-audit diff against `~/.gemini/GEMINI.md` (shared helpers, zero dead code/wrappers, no magic values, single-line docstrings, zero suppressions).
 
 ## Guardrails
 - **Never hand-write ACP schema models or a custom stdio JSON-RPC multiplexer** — use the official `agent-client-protocol` SDK directly.

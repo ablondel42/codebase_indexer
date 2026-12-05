@@ -1,5 +1,7 @@
 # Milestone 01 — Project Setup, Phase 1 Models & Shared Source Frontend
 
+> **Mandatory**: Read `/Users/arnaud/.gemini/GEMINI.md` (`~/.gemini/GEMINI.md`) before writing code and self-audit the diff against it before marking this milestone done (no copy-paste logic, dead code/wrappers, work before early-return guards, hardcoded magic values, missing single-line docstrings, or `# noqa`/`# type: ignore`).
+
 ## Goal
 Align `pyproject.toml` with the `core` layout and Astral `ty`, define Phase 1 Pydantic contracts, and build a shared UTF-8 source/token/AST/symtable frontend.
 
@@ -28,6 +30,7 @@ Align `pyproject.toml` with the `core` layout and Astral `ty`, define Phase 1 Py
   - Shared bundle parsing `tokenize`, `ast.parse(..., type_comments=True)`, and `symtable.symtable`.
   - Token locator mapping `(symbol_or_expr, line)` to exact 1-based `line` and 0-based UTF-8 `col`.
 - [x] Add `tests/test_source.py` covering multi-byte UTF-8 columns (`"🚀 café"`), token snapping, and file discovery excludes.
+- [x] Self-audit diff against `~/.gemini/GEMINI.md` (shared helpers, zero dead code/wrappers, no magic values, single-line docstrings, zero suppressions).
 
 ## Guardrails
 - Do **not** add Phase 2 Decision models or Phase 3 ACP models to `models.py` yet.

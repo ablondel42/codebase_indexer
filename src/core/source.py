@@ -8,6 +8,7 @@ import io
 import os
 import symtable
 import tokenize
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,16 +33,26 @@ _IGNORED_TOKENS: frozenset[int] = frozenset(
 )
 
 
-def _is_excluded_rel(rel_parts: tuple[str, ...]) -> bool:
+def _is_excluded_rel(
+    rel_parts: tuple[str, ...],
+    excluded_dirs: Collection[str],
+    excluded_prefixes: Collection[tuple[str, ...]],
+) -> bool:
     """Return True if relative path parts match any excluded prefix or directory."""
     if not rel_parts:
         return False
-    if any(part in EXCLUDED_DIRS or part.endswith(".egg-info") for part in rel_parts):
+    if any(part in excluded_dirs or part.endswith(".egg-info") for part in rel_parts):
         return True
-    return any(rel_parts[: len(prefix)] == prefix for prefix in EXCLUDED_REL_PREFIXES)
+    return any(rel_parts[: len(prefix)] == prefix for prefix in excluded_prefixes)
 
 
-def discover_python_files(root: Path, *, include_stubs: bool = True) -> list[Path]:
+def discover_python_files(
+    root: Path,
+    *,
+    include_stubs: bool = True,
+    excluded_dirs: Collection[str] = EXCLUDED_DIRS,
+    excluded_prefixes: Collection[tuple[str, ...]] = EXCLUDED_REL_PREFIXES,
+) -> list[Path]:
     """Return sorted workspace `.py` (and optional `.pyi`) paths under `root`."""
     resolved_root = root.resolve()
     if not resolved_root.exists():
@@ -54,7 +65,9 @@ def discover_python_files(root: Path, *, include_stubs: bool = True) -> list[Pat
     for dirpath, dirnames, filenames in os.walk(resolved_root):
         rel_dir = Path(dirpath).relative_to(resolved_root)
         dirnames[:] = sorted(
-            d for d in dirnames if not _is_excluded_rel((*rel_dir.parts, d))
+            d
+            for d in dirnames
+            if not _is_excluded_rel((*rel_dir.parts, d), excluded_dirs, excluded_prefixes)
         )
         for name in filenames:
             candidate = Path(dirpath) / name
@@ -149,6 +162,11 @@ def parse_source(doc: SourceDocument) -> ParsedSource:
     return ParsedSource(document=doc, tree=tree, tokens=tokens, symtable=table)
 
 
+def ensure_parsed(source: SourceDocument | ParsedSource) -> ParsedSource:
+    """Return `source` if already parsed, otherwise parse the `SourceDocument` once."""
+    return source if isinstance(source, ParsedSource) else parse_source(source)
+
+
 def locate_token(
     source: ParsedSource | SourceDocument,
     symbol_or_expr: str,
@@ -160,7 +178,7 @@ def locate_token(
 
     try:
         query_tokens = _filter_tokens(_tokenize_text(symbol_or_expr))
-    except tokenize.TokenError as exc:
+    except (tokenize.TokenError, IndentationError) as exc:
         raise ValueError(f"Invalid query expression {symbol_or_expr!r}: {exc}") from exc
     if not query_tokens:
         raise ValueError(f"Query {symbol_or_expr!r} contains no Python tokens")

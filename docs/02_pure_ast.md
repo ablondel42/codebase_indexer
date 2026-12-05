@@ -1,5 +1,7 @@
 # Milestone 02 — Pure Static AST Engine (`core/ast`)
 
+> **Mandatory**: Read `/Users/arnaud/.gemini/GEMINI.md` (`~/.gemini/GEMINI.md`) before writing code and self-audit the diff against it before marking this milestone done (no copy-paste logic, dead code/wrappers, work before early-return guards, hardcoded magic values, missing single-line docstrings, or `# noqa`/`# type: ignore`).
+
 ## Goal
 Implement 100% pure static Python AST extraction, rename-tolerant hashing, file outlines, symbol slicing, and external `.py`/`.pyi` contract reading with zero LSP dependencies.
 
@@ -25,6 +27,7 @@ Implement 100% pure static Python AST extraction, rename-tolerant hashing, file 
   - `read_external_contract(file_path, symbol_name)` reusing the same AST signature/outline helpers on stdlib/venv `.py`/`.pyi` files (paired with stdlib `importlib.util.find_spec` module lookup).
 - [x] Re-export clean public API in `src/core/ast/__init__.py`.
 - [x] Add `tests/test_ast.py` covering extraction, `ast_hash` stability across local renames, outlines, symbol slices, class collapsing, and external contracts (e.g. stdlib / `pydantic`).
+- [x] Self-audit diff against `~/.gemini/GEMINI.md` (shared helpers, zero dead code/wrappers, no magic values, single-line docstrings, zero suppressions).
 
 ## Guardrails
 - **Zero `core.lsp` imports** anywhere under `src/core/ast/`.
