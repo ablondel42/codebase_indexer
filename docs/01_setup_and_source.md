@@ -10,24 +10,24 @@ Align `pyproject.toml` with the `core` layout and Astral `ty`, define Phase 1 Py
 - `tests/test_source.py`
 
 ## Todo
-- [ ] Update `pyproject.toml`:
+- [x] Update `pyproject.toml`:
   - Configure `[tool.setuptools.packages.find]` (`where = ["src"]`, `include = ["core*"]`).
   - Set `[project.scripts]` (`cbi = "core.cli:main"`, `cbi-mcp = "core.mcp.server:main"`).
   - Align runtime dependencies (`pydantic>=2.0`, `pydantic-settings>=2.0`, `fastmcp>=4.0`, `mcp>=2.0`, `sqlalchemy>=2.0`, `fastapi>=0.115`, `uvicorn>=0.30`, `websockets>=13.0`, `watchdog>=3.0.0`, `agent-client-protocol>=1.1`, no vector-DB packages) and dev dependencies (`pytest`, `pytest-asyncio`, `ruff`, `ty`).
   - Replace `[tool.pyright]` with `[tool.ty.environment]` (`python = "./venv"`, `python-version = "3.13"`, `extra-paths = ["src"]`) and `[tool.ty.src]`.
   - Clean `[tool.ruff]` excludes (`["tests/fixtures", ".agents", "src/ui"]`) and keep `PLC0415`.
   - Refresh editable install via `./venv/bin/pip install --no-deps --no-build-isolation -e .`.
-- [ ] Create `src/core/models.py` with **Phase 1 models only** (`ConfigDict(from_attributes=True)` where applicable):
+- [x] Create `src/core/models.py` with **Phase 1 models only** (`ConfigDict(from_attributes=True)` where applicable):
   - `SymbolKind` (8 values): `module`, `class`, `function`, `async_function`, `method`, `async_method`, `field`, `variable`.
   - `EdgeKind` (7 values): `imports`, `inherits`, `calls`, `type`, `raises`, `catches`, `mutates`.
   - `SymbolNode`, `Edge`, `ReferenceSite` (source qualname, edge hint, 1-based line, 0-based UTF-8 column).
   - MCP payload models: `FileOutline`, `OutlineItem`, `SymbolSlice`, `ExternalContract`, `LspResult`.
-- [ ] Create `src/core/source.py`:
+- [x] Create `src/core/source.py`:
   - Workspace `.py`/`.pyi` discovery (excluding `venv`, `.venv`, `node_modules`, `src/ui`, `__pycache__`, `tests/fixtures`).
-  - `SourceDocument`: load raw UTF-8 `bytes` + `str`, compute per-line UTF-8 byte offsets matching `ast` and `ty`.
+  - `SourceDocument`: load raw UTF-8 `bytes` + `str`, lines, SHA-256, and `char_col_to_utf8_col` matching `ast` and `ty`.
   - Shared bundle parsing `tokenize`, `ast.parse(..., type_comments=True)`, and `symtable.symtable`.
-  - Token locator mapping `(symbol_or_expr, line)` to exact 0-based UTF-8 `(line, col)`.
-- [ ] Add `tests/test_source.py` covering multi-byte UTF-8 columns (`"🚀 café"`), token snapping, and file discovery excludes.
+  - Token locator mapping `(symbol_or_expr, line)` to exact 1-based `line` and 0-based UTF-8 `col`.
+- [x] Add `tests/test_source.py` covering multi-byte UTF-8 columns (`"🚀 café"`), token snapping, and file discovery excludes.
 
 ## Guardrails
 - Do **not** add Phase 2 Decision models or Phase 3 ACP models to `models.py` yet.
