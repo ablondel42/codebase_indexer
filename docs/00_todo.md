@@ -8,7 +8,7 @@ Execute **one milestone at a time**, running its `## Verify` command before movi
 - [x] [01_setup_and_source.md](01_setup_and_source.md) — `pyproject.toml`, Phase 1 Pydantic models, UTF-8 `SourceDocument` & token locator
 - [x] [02_pure_ast.md](02_pure_ast.md) — Pure static AST extractor (`ast.NodeVisitor`), rename-tolerant hashes, outline/slicer & external contracts
 - [x] [03_pure_lsp.md](03_pure_lsp.md) — Pure Astral `ty server` JSON-RPC stdio client (UTF-8, virtual buffers, diagnostics, rename preview)
-- [ ] [04_indexer_and_cli.md](04_indexer_and_cli.md) — Thin two-pass `indexer.py`, `cbi` CLI (`argparse`), AST/LSP isolation boundary test
+- [x] [04_indexer_and_cli.md](04_indexer_and_cli.md) — Thin two-pass `indexer.py`, `cbi` CLI (`argparse`), AST/LSP isolation boundary test
 - [ ] [05_mcp_phase1.md](05_mcp_phase1.md) — FastMCP server (`core/mcp/server.py` + `tools.py`) exposing 3 stateless tools (`get_file_outline`, `read_symbol`, `inspect_lsp`)
 
 ## Phase 2 — Dual-SQLite ORM Storage & Decision Engine

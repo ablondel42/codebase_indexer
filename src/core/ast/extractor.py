@@ -473,17 +473,31 @@ def extract_file(
 
 
 def symbol_at_line(
-    source: SourceDocument | ParsedSource,
+    source: SourceDocument | ParsedSource | ExtractionResult,
     line: int,
     workspace_root: Path | None = None,
+    *,
+    col: int | None = None,
 ) -> SymbolNode | None:
     """Return the innermost extracted `SymbolNode` covering 1-based `line`, or `None`."""
-    parsed = ensure_parsed(source)
-    if line < 1 or line > len(parsed.document.lines):
+    if line < 1:
         return None
-    result = extract_file(parsed, workspace_root=workspace_root, compute_hashes=False)
+    if isinstance(source, ExtractionResult):
+        result = source
+    else:
+        parsed = ensure_parsed(source)
+        if line > len(parsed.document.lines):
+            return None
+        result = extract_file(parsed, workspace_root=workspace_root, compute_hashes=False)
     matches = [sym for sym in result.symbols if sym.start_line <= line <= sym.end_line]
     narrower = [sym for sym in matches if sym.kind is not SymbolKind.MODULE]
     if narrower:
-        return min(narrower, key=lambda sym: (sym.end_line - sym.start_line, -sym.start_line))
+        return min(
+            narrower,
+            key=lambda sym: (
+                sym.end_line - sym.start_line,
+                -sym.start_line,
+                0 if col is not None and sym.start_col <= col <= sym.end_col else 1,
+            ),
+        )
     return matches[0] if matches else None
